@@ -1,0 +1,24 @@
+{
+  "blocks": [
+    { "id": "hull_plating",      "name": "Hull Plating",      "color": "#888888", "category": "hull",        "hp": 50,  "mass": 2, "system": null,          "isCore": false },
+    { "id": "heavy_armor",       "name": "Heavy Armor",       "color": "#555555", "category": "hull",        "hp": 120, "mass": 5, "system": null,          "isCore": false },
+    { "id": "bulkhead",          "name": "Bulkhead",          "color": "#666677", "category": "hull",        "hp": 80,  "mass": 3, "system": null,          "isCore": false },
+
+    { "id": "reactor_core",      "name": "Reactor Core",      "color": "#cc6633", "category": "system-core", "hp": 80,  "mass": 4, "system": "power",       "isCore": true  },
+    { "id": "reactor_piping",    "name": "Reactor Piping",    "color": "#cc8855", "category": "system-part", "hp": 30,  "mass": 1, "system": "power",       "isCore": false },
+    { "id": "bridge_console",    "name": "Bridge Console",    "color": "#3333cc", "category": "system-core", "hp": 60,  "mass": 3, "system": "command",     "isCore": true  },
+    { "id": "life_support_unit", "name": "Life Support Unit", "color": "#33cc33", "category": "system-core", "hp": 60,  "mass": 3, "system": "lifesupport", "isCore": true  },
+    { "id": "air_recycler",      "name": "Air Recycler",      "color": "#55cc55", "category": "system-part", "hp": 30,  "mass": 1, "system": "lifesupport", "isCore": false },
+    { "id": "engine_core",       "name": "Engine Core",       "color": "#cccc33", "category": "system-core", "hp": 80,  "mass": 4, "system": "propulsion",  "isCore": true  },
+    { "id": "engine_nozzle",     "name": "Engine Nozzle",     "color": "#cccc66", "category": "system-part", "hp": 40,  "mass": 2, "system": "propulsion",  "isCore": false },
+    { "id": "shield_generator",  "name": "Shield Generator",  "color": "#33cccc", "category": "system-core", "hp": 70,  "mass": 3, "system": "shields",     "isCore": true  },
+    { "id": "shield_emitter",    "name": "Shield Emitter",    "color": "#55cccc", "category": "system-part", "hp": 30,  "mass": 1, "system": "shields",     "isCore": false },
+    { "id": "sensor_array",      "name": "Sensor Array",      "color": "#cc33cc", "category": "system-core", "hp": 50,  "mass": 2, "system": "sensors",     "isCore": true  },
+
+    { "id": "phaser_bank",       "name": "Phaser Bank",       "color": "#cc3333", "category": "weapon",      "hp": 50,  "mass": 3, "system": null,          "isCore": false },
+    { "id": "torpedo_launcher",  "name": "Torpedo Launcher",  "color": "#cc4444", "category": "weapon",      "hp": 60,  "mass": 4, "system": null,          "isCore": false },
+
+    { "id": "cabin",             "name": "Cabin",             "color": "#998866", "category": "utility",     "hp": 40,  "mass": 1, "system": null,          "isCore": false },
+    { "id": "cargo_bay",         "name": "Cargo Bay",         "color": "#887755", "category": "utility",     "hp": 40,  "mass": 1, "system": null,          "isCore": false }
+  ]
+}

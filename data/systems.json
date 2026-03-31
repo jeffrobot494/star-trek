@@ -1,0 +1,40 @@
+{
+  "systems": [
+    {
+      "id": "power",
+      "name": "Power",
+      "description": "Generates and distributes power to all other systems.",
+      "dependencies": []
+    },
+    {
+      "id": "command",
+      "name": "Command",
+      "description": "Ship command and control. Required for coordinated operations.",
+      "dependencies": ["power"]
+    },
+    {
+      "id": "lifesupport",
+      "name": "Life Support",
+      "description": "Oxygen generation, CO2 scrubbing, temperature regulation.",
+      "dependencies": ["power"]
+    },
+    {
+      "id": "propulsion",
+      "name": "Propulsion",
+      "description": "Sublight and FTL drive systems.",
+      "dependencies": ["power"]
+    },
+    {
+      "id": "shields",
+      "name": "Shields",
+      "description": "Deflector shields protecting the ship from weapons fire and debris.",
+      "dependencies": ["power"]
+    },
+    {
+      "id": "sensors",
+      "name": "Sensors",
+      "description": "Short and long range detection arrays.",
+      "dependencies": ["power"]
+    }
+  ]
+}
