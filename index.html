@@ -43,7 +43,7 @@
             margin-bottom: 8px;
             pointer-events: all;
         }
-        #actions button {
+        .btn {
             background: #112;
             color: #0ff;
             border: 1px solid #0ff;
@@ -52,7 +52,8 @@
             font-size: 12px;
             cursor: pointer;
         }
-        #actions button:hover { background: #0ff; color: #000; }
+        .btn:hover { background: #0ff; color: #000; }
+        .btn.active { background: #0ff; color: #000; }
         #info { font-size: 11px; color: #088; line-height: 1.6; margin-bottom: 6px; }
         #coords { font-size: 12px; color: #0ff; margin-bottom: 2px; }
         #count { font-size: 11px; color: #066; margin-bottom: 8px; }
@@ -116,14 +117,35 @@
         .sys-item.no-core { border-left-color: #c00; }
         .sys-name { color: #0cc; }
         .sys-detail { font-size: 10px; color: #066; margin-top: 2px; }
+
+        /* Bottom panel — view controls */
+        #ui-bottom {
+            position: absolute;
+            bottom: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #0ff;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+        #view-modes { display: flex; gap: 4px; }
+        #deck-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .deck-btn { padding: 4px 8px; font-size: 14px; line-height: 1; }
+        #deck-label { font-size: 12px; min-width: 95px; text-align: center; }
     </style>
 </head>
 <body>
     <div id="ui-left">
         <div id="title">Ship: <input id="ship-name" type="text" value="USS Unnamed" spellcheck="false"></div>
         <div id="actions">
-            <button id="btn-save">Save</button>
-            <button id="btn-load">Load</button>
+            <button class="btn" id="btn-save">Save</button>
+            <button class="btn" id="btn-load">Load</button>
         </div>
         <div id="info">
             Click: place block &middot; Shift+Click: remove<br>
@@ -137,6 +159,21 @@
     <div id="ui-right">
         <div id="systems-title">Systems</div>
         <div id="systems-panel"></div>
+    </div>
+
+    <div id="ui-bottom">
+        <div id="view-modes">
+            <button class="btn view-btn active" data-mode="normal">Normal</button>
+            <button class="btn view-btn" data-mode="hard">Hard Cut</button>
+            <button class="btn view-btn" data-mode="ghost">Ghost</button>
+            <button class="btn view-btn" data-mode="fade">Fade</button>
+        </div>
+        <div id="deck-controls">
+            <button class="btn deck-btn" id="deck-down">&#9660;</button>
+            <span id="deck-label">Deck — / —</span>
+            <button class="btn deck-btn" id="deck-up">&#9650;</button>
+        </div>
+        <button class="btn" id="btn-xray">Hull X-Ray</button>
     </div>
 
     <script type="importmap">
@@ -162,8 +199,7 @@
         const BLOCK_TYPES = blocksData.blocks;
         const BLOCK_MAP = Object.fromEntries(BLOCK_TYPES.map(b => [b.id, b]));
         const SYSTEMS = systemsData.systems;
-
-        // v1 color-to-block mapping for backward compat
+        const HULL_CATEGORIES = new Set(['hull']);
         const V1_COLOR_MAP = BLOCK_TYPES.slice(0, 10).map(b => b.id);
 
         // -------------------------------------------------------
@@ -172,6 +208,16 @@
         const GRID_SIZE = 64;
         const MAX_VOXELS = 50000;
         let activeBlockType = BLOCK_TYPES[0].id;
+
+        // -------------------------------------------------------
+        // View state
+        // -------------------------------------------------------
+        let viewMode = 'normal';
+        let deckLevel = 0;
+        let hullXray = false;
+        let shipMinY = 0;
+        let shipMaxY = 0;
+        const FADE_RANGE = 3;
 
         // -------------------------------------------------------
         // Scene
@@ -219,7 +265,6 @@
         ground.position.y = -0.5;
         scene.add(ground);
 
-        // Visual grid
         const grid = new THREE.GridHelper(GRID_SIZE, GRID_SIZE, 0x004444, 0x001a1a);
         grid.position.y = -0.5;
         scene.add(grid);
@@ -227,40 +272,97 @@
         // -------------------------------------------------------
         // Voxel data
         // -------------------------------------------------------
-        const voxels = new Map(); // "x,y,z" -> blockTypeId (string)
-        let instanceKeys = [];    // parallel array: instanceIndex -> key
+        const voxels = new Map();
+        let solidKeys = [];
+        let ghostKeys = [];
 
         // -------------------------------------------------------
-        // Instanced mesh
+        // Two instanced meshes: solid + ghost
         // -------------------------------------------------------
         const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
-        const cubeMat = new THREE.MeshLambertMaterial();
-        const mesh = new THREE.InstancedMesh(cubeGeo, cubeMat, MAX_VOXELS);
-        mesh.count = 0;
-        scene.add(mesh);
+
+        const solidMat = new THREE.MeshLambertMaterial();
+        const solidMesh = new THREE.InstancedMesh(cubeGeo, solidMat, MAX_VOXELS);
+        solidMesh.count = 0;
+        scene.add(solidMesh);
+
+        const ghostMat = new THREE.MeshLambertMaterial({
+            transparent: true,
+            opacity: 0.12,
+            depthWrite: false
+        });
+        const ghostMesh = new THREE.InstancedMesh(cubeGeo, ghostMat, MAX_VOXELS);
+        ghostMesh.count = 0;
+        scene.add(ghostMesh);
 
         const _mat = new THREE.Matrix4();
         const _col = new THREE.Color();
 
+        function classifyBlock(y, blockTypeId) {
+            const block = BLOCK_MAP[blockTypeId];
+            const isHull = block && HULL_CATEGORIES.has(block.category);
+            const isSlicing = viewMode !== 'normal';
+            const aboveSlice = isSlicing && y > deckLevel;
+
+            if (aboveSlice) {
+                if (viewMode === 'hard') return 'hidden';
+                if (viewMode === 'ghost') return 'ghost';
+                if (viewMode === 'fade') {
+                    return (y <= deckLevel + FADE_RANGE) ? 'ghost' : 'hidden';
+                }
+            }
+
+            if (hullXray && isHull) return 'ghost';
+            return 'solid';
+        }
+
         function rebuildMesh() {
-            let i = 0;
-            instanceKeys = [];
+            let si = 0, gi = 0;
+            solidKeys = [];
+            ghostKeys = [];
+
+            shipMinY = Infinity;
+            shipMaxY = -Infinity;
+            for (const key of voxels.keys()) {
+                const y = +key.split(',')[1];
+                if (y < shipMinY) shipMinY = y;
+                if (y > shipMaxY) shipMaxY = y;
+            }
+            if (voxels.size === 0) { shipMinY = 0; shipMaxY = 0; }
+
             for (const [key, blockTypeId] of voxels) {
-                if (i >= MAX_VOXELS) break;
                 const [x, y, z] = key.split(',').map(Number);
-                _mat.setPosition(x, y, z);
-                mesh.setMatrixAt(i, _mat);
+                const cls = classifyBlock(y, blockTypeId);
                 const block = BLOCK_MAP[blockTypeId];
                 _col.set(block ? block.color : '#ff00ff');
-                mesh.setColorAt(i, _col);
-                instanceKeys.push(key);
-                i++;
+
+                if (cls === 'solid' && si < MAX_VOXELS) {
+                    _mat.setPosition(x, y, z);
+                    solidMesh.setMatrixAt(si, _mat);
+                    solidMesh.setColorAt(si, _col);
+                    solidKeys.push(key);
+                    si++;
+                } else if (cls === 'ghost' && gi < MAX_VOXELS) {
+                    _mat.setPosition(x, y, z);
+                    ghostMesh.setMatrixAt(gi, _mat);
+                    ghostMesh.setColorAt(gi, _col);
+                    ghostKeys.push(key);
+                    gi++;
+                }
             }
-            mesh.count = i;
-            mesh.instanceMatrix.needsUpdate = true;
-            if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-            mesh.computeBoundingSphere();
-            document.getElementById('count').textContent = `Blocks: ${i}`;
+
+            solidMesh.count = si;
+            solidMesh.instanceMatrix.needsUpdate = true;
+            if (solidMesh.instanceColor) solidMesh.instanceColor.needsUpdate = true;
+            solidMesh.computeBoundingSphere();
+
+            ghostMesh.count = gi;
+            ghostMesh.instanceMatrix.needsUpdate = true;
+            if (ghostMesh.instanceColor) ghostMesh.instanceColor.needsUpdate = true;
+            ghostMesh.computeBoundingSphere();
+
+            document.getElementById('count').textContent = `Blocks: ${voxels.size}`;
+            updateDeckLabel();
             updateSystemsPanel();
         }
 
@@ -294,7 +396,7 @@
         scene.add(rollover);
 
         // -------------------------------------------------------
-        // Raycasting
+        // Raycasting — checks both meshes, returns closest
         // -------------------------------------------------------
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
@@ -304,12 +406,23 @@
             pointer.y = -(event.clientY / window.innerHeight) * 2 + 1;
             raycaster.setFromCamera(pointer, camera);
 
-            // Hit existing voxel?
-            const voxelHits = raycaster.intersectObject(mesh);
-            if (voxelHits.length > 0) {
-                const hit = voxelHits[0];
-                const n = hit.face.normal;
-                const [ex, ey, ez] = instanceKeys[hit.instanceId].split(',').map(Number);
+            let bestHit = null;
+            let bestDist = Infinity;
+            let bestKeys = null;
+
+            for (const [m, keys] of [[solidMesh, solidKeys], [ghostMesh, ghostKeys]]) {
+                if (m.count === 0) continue;
+                const hits = raycaster.intersectObject(m);
+                if (hits.length > 0 && hits[0].distance < bestDist) {
+                    bestHit = hits[0];
+                    bestDist = hits[0].distance;
+                    bestKeys = keys;
+                }
+            }
+
+            if (bestHit) {
+                const n = bestHit.face.normal;
+                const [ex, ey, ez] = bestKeys[bestHit.instanceId].split(',').map(Number);
                 return {
                     existing: { x: ex, y: ey, z: ez },
                     adjacent: {
@@ -320,7 +433,6 @@
                 };
             }
 
-            // Hit ground?
             const groundHits = raycaster.intersectObject(ground);
             if (groundHits.length > 0) {
                 const p = groundHits[0].point;
@@ -425,11 +537,50 @@
         }
 
         // -------------------------------------------------------
+        // View mode controls
+        // -------------------------------------------------------
+        document.querySelectorAll('.view-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                viewMode = btn.dataset.mode;
+                if (viewMode !== 'normal' && deckLevel === 0 && shipMaxY > 0) {
+                    deckLevel = shipMaxY;
+                }
+                rebuildMesh();
+            });
+        });
+
+        function updateDeckLabel() {
+            const label = document.getElementById('deck-label');
+            if (viewMode === 'normal') {
+                label.textContent = 'Deck — / —';
+            } else {
+                label.textContent = `Deck ${deckLevel} / ${shipMaxY}`;
+            }
+        }
+
+        document.getElementById('deck-up').addEventListener('click', () => {
+            if (viewMode === 'normal') return;
+            if (deckLevel < shipMaxY) { deckLevel++; rebuildMesh(); }
+        });
+
+        document.getElementById('deck-down').addEventListener('click', () => {
+            if (viewMode === 'normal') return;
+            if (deckLevel > shipMinY) { deckLevel--; rebuildMesh(); }
+        });
+
+        document.getElementById('btn-xray').addEventListener('click', () => {
+            hullXray = !hullXray;
+            document.getElementById('btn-xray').classList.toggle('active', hullXray);
+            rebuildMesh();
+        });
+
+        // -------------------------------------------------------
         // Systems panel
         // -------------------------------------------------------
         function updateSystemsPanel() {
             const panel = document.getElementById('systems-panel');
-            // Count blocks per system
             const systemBlocks = {};
             for (const sys of SYSTEMS) {
                 systemBlocks[sys.id] = { core: false, parts: 0 };
@@ -445,7 +596,6 @@
                 }
             }
 
-            // Count weapons
             let weaponCount = 0;
             for (const [, blockTypeId] of voxels) {
                 if (BLOCK_MAP[blockTypeId]?.category === 'weapon') weaponCount++;
@@ -461,7 +611,6 @@
                     <div class="sys-detail">${coreLabel} &middot; ${s.parts} part${s.parts !== 1 ? 's' : ''}</div>
                 </div>`;
             }
-            // Weapons summary
             html += `<div class="sys-item ${weaponCount > 0 ? 'has-core' : 'no-core'}">
                 <div class="sys-name">Weapons</div>
                 <div class="sys-detail">${weaponCount} mount${weaponCount !== 1 ? 's' : ''}</div>
@@ -505,18 +654,23 @@
                     voxels.clear();
                     if (data.name) shipNameEl.value = data.name;
                     if (data.version === 2 && data.blocks) {
-                        // v2 format: [x, y, z, blockTypeId]
                         for (const v of data.blocks) {
                             voxels.set(keyFor(v[0], v[1], v[2]), v[3]);
                         }
                     } else if (data.voxels) {
-                        // v1 format: [x, y, z, colorIndex]
                         for (const v of data.voxels) {
                             const blockId = V1_COLOR_MAP[v[3]] || BLOCK_TYPES[0].id;
                             voxels.set(keyFor(v[0], v[1], v[2]), blockId);
                         }
                     }
+                    // Reset view
+                    viewMode = 'normal';
+                    hullXray = false;
+                    document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+                    document.querySelector('[data-mode="normal"]').classList.add('active');
+                    document.getElementById('btn-xray').classList.remove('active');
                     rebuildMesh();
+                    deckLevel = shipMaxY;
                 };
                 reader.readAsText(file);
             });
